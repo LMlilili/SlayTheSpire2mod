@@ -503,6 +503,9 @@ internal static class WorstOrderAnalyzer
         card.Var0Delta,
         card.Var1Delta);
 
+    private static bool IsPowerSignature(HotRules rules, CardSignature sig)
+        => sig.DefId < rules.Cards.Length && rules.Cards[sig.DefId].Type == CardType.Power;
+
     private sealed record ProbeResult(int[] Order, Dictionary<CardSignature, int> Ranks);
 
     /// <summary>
@@ -585,6 +588,20 @@ internal static class WorstOrderAnalyzer
             }
             return a.Index.CompareTo(b.Index);
         });
+
+        // 能力牌（Power）不参与"最坏顶牌"竞争：不管探测评分如何，名次一律压到最后
+        // （让探测排名种子 / 束搜索分支顺序都尽量不优先把 Power 放到顶上）。
+        HotRules probeRules = baseRoot.HotRoot.Rules;
+        List<(int Index, CardSignature Sig, bool HasEval, Eval Value)> rankedNonPower = [];
+        List<(int Index, CardSignature Sig, bool HasEval, Eval Value)> rankedPower = [];
+        foreach ((int index, CardSignature sig, bool hasEval, Eval value) in ranked)
+        {
+            if (IsPowerSignature(probeRules, sig))
+                rankedPower.Add((index, sig, hasEval, value));
+            else
+                rankedNonPower.Add((index, sig, hasEval, value));
+        }
+        ranked = [.. rankedNonPower, .. rankedPower];
 
         Dictionary<CardSignature, int> ranks = [];
         for (int r = 0; r < ranked.Count; r++) ranks[ranked[r].Sig] = r;
