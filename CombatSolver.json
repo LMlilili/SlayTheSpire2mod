@@ -1,0 +1,17 @@
+﻿{
+  "id": "CombatSolver",
+  "name": "TheBestTimeline",
+  "author": "Torch",
+  "description": "战斗路线求解器 + 最坏抽牌顺序（TheBestTimeline）：在抽牌/换牌时自动把抽牌顺序导向战损最大的方向。",
+  "version": "1.1.1",
+  "has_pck": false,
+  "has_dll": true,
+  "affects_gameplay": false,
+  "min_game_version": "0.115.0",
+  "dependencies": [
+    {
+      "id": "STS2-RitsuLib",
+      "min_version": "0.6.16"
+    }
+  ]
+}

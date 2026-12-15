@@ -1,0 +1,79 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1">
+  <Import Project="./local.props" Condition="Exists('./local.props')" />
+  <Import Project="./.local/presence.props" Condition="'$(PresencePropsPath)' == '' and Exists('./.local/presence.props')" />
+  <Import Project="$(PresencePropsPath)" Condition="'$(PresencePropsPath)' != ''" />
+
+  <ItemGroup Condition="'$(PresenceEndpoint)' != ''">
+    <AssemblyMetadata Include="PresenceEndpoint" Value="$(PresenceEndpoint)" />
+    <AssemblyMetadata Include="PresenceCertificateSha256" Value="$(PresenceCertificateSha256)" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>13.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>true</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>CombatSolver</RootNamespace>
+    <Version>1.1.1</Version>
+    <EnablePerformanceRecording Condition="'$(EnablePerformanceRecording)' == ''">false</EnablePerformanceRecording>
+    <DefineConstants Condition="'$(EnablePerformanceRecording)' == 'true'">$(DefineConstants);ENABLE_PERFORMANCE_RECORDING</DefineConstants>
+    <DefineConstants Condition="'$(VerifyHistoryCounters)' == 'true'">$(DefineConstants);VERIFY_HISTORY_COUNTERS</DefineConstants>
+    <SteamRoot Condition="'$(SteamRoot)' == '' and '$(OS)' == 'Windows_NT' and Exists('D:/Steam')">D:/Steam</SteamRoot>
+    <SteamRoot Condition="'$(SteamRoot)' == '' and '$(OS)' == 'Windows_NT'">$(MSBuildProgramFiles32)/Steam</SteamRoot>
+    <SteamRoot Condition="'$(SteamRoot)' == ''">$(HOME)/.local/share/Steam</SteamRoot>
+    <Sts2Dir Condition="'$(Sts2Dir)' == ''">$(SteamRoot)/steamapps/common/Slay the Spire 2</Sts2Dir>
+    <Sts2DataDir Condition="'$(Sts2DataDir)' == '' and '$(OS)' == 'Windows_NT'">$(Sts2Dir)/data_sts2_windows_x86_64</Sts2DataDir>
+    <Sts2DataDir Condition="'$(Sts2DataDir)' == ''">$(Sts2Dir)/data_sts2_linuxbsd_x86_64</Sts2DataDir>
+    <RitsuWorkshopRoot Condition="'$(RitsuWorkshopRoot)' == ''">$(SteamRoot)/steamapps/workshop/content/2868840/3747602295</RitsuWorkshopRoot>
+    <RitsuLibDir Condition="'$(RitsuLibDir)' == ''">$(SteamRoot)/steamapps/workshop/content/2868840/3747602295/compat/0.114.0</RitsuLibDir>
+    <RitsuLibReferenceTarget Condition="'$(RitsuLibReferenceTarget)' == ''">0.114.0</RitsuLibReferenceTarget>
+    <RitsuLibReferencesProps>$(RitsuWorkshopRoot)/RitsuLib.References.props</RitsuLibReferencesProps>
+    <ModOutputDir>$(Sts2Dir)/mods/CombatSolver</ModOutputDir>
+    <CopyModOnBuild Condition="'$(CopyModOnBuild)' == ''">true</CopyModOnBuild>
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+
+  <Import Project="$(RitsuLibReferencesProps)" Condition="Exists('$(RitsuLibReferencesProps)')" />
+
+  <ItemGroup>
+    <Compile Remove="tools/**/*.cs" />
+    <Compile Remove="outputs/**/*.cs" />
+    <Compile Remove=".local/**/*.cs" />
+    <EmbeddedResource Include="src/UI/English.json" LogicalName="CombatSolver.UI.English.json" />
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="all" />
+    <Publicize Include="sts2" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+    <!-- 离线搜索宿主（tools/search/OfflineSearchHarness）走 internal 入口，不对模组自己做公开化。 -->
+    <InternalsVisibleTo Include="OfflineSearchHarness" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(EnablePerformanceRecording)' != 'true'">
+    <Compile Remove="src/Diagnostics/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="sts2" HintPath="$(Sts2DataDir)/sts2.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(Sts2DataDir)/0Harmony.dll" Private="false" />
+    <Reference Include="GodotSharp" HintPath="$(Sts2DataDir)/GodotSharp.dll" Private="false" />
+    <Reference Include="STS2-RitsuLib" HintPath="$(RitsuLibDir)/STS2-RitsuLib.dll" Private="false"
+               Condition="!Exists('$(RitsuLibReferencesProps)')" />
+  </ItemGroup>
+
+  <Target Name="ValidateSts2GameInstall" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(Sts2DataDir)/sts2.dll')" Text="找不到 $(Sts2DataDir)/sts2.dll。请检查 SteamRoot 或 local.props。" />
+    <Error Condition="!Exists('$(RitsuLibReferencesProps)') and !Exists('$(RitsuLibDir)/STS2-RitsuLib.dll')"
+           Text="找不到当前游戏版本的 RitsuLib。请检查 SteamRoot、RitsuWorkshopRoot 或 local.props。" />
+  </Target>
+
+  <Target Name="ValidatePublicationConnections" BeforeTargets="GenerateAssemblyInfo" Condition="'$(PublicationBuild)' == 'true'">
+    <Error Condition="'$(PresenceEndpoint)' == ''" Text="发布构建缺少 PresenceEndpoint。" />
+    <Error Condition="'$(PresenceCertificateSha256)' == ''" Text="发布构建缺少 PresenceCertificateSha256。" />
+  </Target>
+
+  <Target Name="CopyMod" AfterTargets="Build" Condition="'$(CopyModOnBuild)' == 'true'">
+    <MakeDir Directories="$(ModOutputDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModOutputDir)" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/CombatSolver.json" DestinationFolder="$(ModOutputDir)" />
+  </Target>
+</Project>
