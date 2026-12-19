@@ -1,9 +1,10 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
@@ -81,19 +82,93 @@ internal static class WorstOrderDrawSelector
             bool? shared = WorstOrderShufflePatch.GetSharedAttackWithLookahead(state);
             CardModel? preferred = null;
             CardModel? ordinary = null;
+            CardModel? lethal = null;   // 抽到后能让玩家凑出"斩杀进攻意图敌人"的牌：尽量留到最后
             foreach (CardModel card in cards)
             {
                 if (card.Type == CardType.Power)
                     continue;
+                if (EnablesLethalOnAttacker(state, owner, card))
+                {
+                    lethal ??= card;
+                    continue;
+                }
                 bool good = shared.HasValue && WorstOrderShufflePatch.IsPreferredCard(card, shared.Value);
                 if (good) preferred ??= card;
                 else ordinary ??= card;
             }
-            return preferred ?? ordinary ?? first;
+            return preferred ?? ordinary ?? lethal ?? first;
         }
         catch
         {
             return first;
+        }
+    }
+
+    /// <summary>
+    /// 抽到这张牌后，玩家（当前手牌 + 这张牌，按当前能量粗略筛选）是否就能直接斩杀某个
+    /// "意图攻击"的敌人。是的话粗筛尽量不抽它：让玩家凑不出斩杀、打不掉攻击者 → 战损更大。
+    /// 群怪场景（例如一个怪非进攻意图、一个怪进攻意图）下，避免把能斩杀进攻者的伤害牌喂给玩家。
+    /// </summary>
+    private static bool EnablesLethalOnAttacker(ICombatState state, Player? owner, CardModel candidate)
+    {
+        try
+        {
+            if (candidate.Type != CardType.Attack)
+                return false;
+            PlayerCombatState? pcs = owner?.PlayerCombatState;
+            if (pcs == null)
+                return false;
+            int energy = Math.Max(0, pcs.Energy);
+            if (candidate.EnergyCost.Canonical > energy)
+                return false;
+            int total = DamageOf(candidate);
+            if (total <= 0)
+                return false;
+            foreach (CardModel card in pcs.Hand.Cards)
+            {
+                if (card.Type != CardType.Attack)
+                    continue;
+                if (card.EnergyCost.Canonical > energy)
+                    continue;
+                total += DamageOf(card);
+            }
+            foreach (Creature enemy in state.Enemies)
+            {
+                if (!enemy.IsAlive)
+                    continue;
+                MonsterModel? monster = enemy.Monster;
+                if (monster == null || !monster.IntendsToAttack)
+                    continue;
+                int effectiveHp = enemy.CurrentHp + Math.Max(0, enemy.Block);
+                if (effectiveHp > 0 && total >= effectiveHp)
+                    return true;
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static int DamageOf(CardModel card)
+    {
+        try
+        {
+            int hits = 1;
+            try
+            {
+                hits = Math.Max(1, card.DynamicVars.HitCount.IntValue);
+            }
+            catch
+            {
+                // 没有 HitCount 变量 → 按单段伤害算
+            }
+            return Math.Max(0, card.DynamicVars.Damage.IntValue) * hits;
+        }
+        catch
+        {
+            return 0;
         }
     }
 }
